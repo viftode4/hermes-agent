@@ -47,12 +47,18 @@ def _cmd_list(_args) -> None:
         for spec in specs:
             by_event.setdefault(spec.event, []).append(spec)
         approved = shell_hooks.allowlisted_pairs()
+        accepted = shell_hooks._resolve_effective_accept(cfg, False)
         print(f"Configured shell hooks ({len(specs)} total):\n")
         for event in sorted(by_event):
             print(f"  [{event}]")
             for spec in by_event[event]:
                 is_approved = (spec.event, spec.command) in approved
-                status = "✓ allowed" if is_approved else "✗ not allowlisted"
+                if is_approved:
+                    status = "✓ allowed"
+                elif accepted:
+                    status = "✓ allowed (consent channel)"
+                else:
+                    status = "✗ not allowlisted"
                 print(f"    - {spec.command}{_matcher_part(spec)} (timeout={spec.timeout}s, {status})")
                 entry = shell_hooks.allowlist_entry_for(spec.event, spec.command) if is_approved else None
                 if entry and entry.get("approved_at"):
@@ -284,20 +290,22 @@ def _cmd_doctor(_args) -> None:
     from hermes_cli.config import load_config
     from agent import shell_hooks
 
-    specs = shell_hooks.iter_configured_hooks(load_config())
+    cfg = load_config()
+    specs = shell_hooks.iter_configured_hooks(cfg)
     if not specs:
         print("No shell hooks configured — nothing to check.")
         return
     print(f"Checking {len(specs)} configured shell hook(s)...\n")
+    accepted = shell_hooks._resolve_effective_accept(cfg, False)
     problems = 0
     for spec in specs:
         print(f"  [{spec.event}] {spec.command}")
-        problems += _doctor_one(spec, shell_hooks)
+        problems += _doctor_one(spec, shell_hooks, accepted=accepted)
         print()
     print(f"{problems} issue(s) found.  Fix before relying on these hooks." if problems else "All shell hooks look healthy.")
 
 
-def _doctor_one(spec, shell_hooks) -> int:
+def _doctor_one(spec, shell_hooks, accepted: bool = False) -> int:
     problems = 0
     # 1. Script exists and is executable
     if shell_hooks.script_is_executable(spec.command):
@@ -306,10 +314,13 @@ def _doctor_one(spec, shell_hooks) -> int:
         problems += 1
         print("      ✗ script missing or not executable "
               "(chmod +x the file, or fix the path)")
-    # 2. Allowlist status
+    # 2. Allowlist status. An opt-in consent channel (hooks_auto_accept, HERMES_ACCEPT_HOOKS,
+    # --accept-hooks) lets the hook fire at runtime without an allowlist entry, so it is not a problem.
     entry = shell_hooks.allowlist_entry_for(spec.event, spec.command)
     if entry:
         print(f"      ✓ allowlisted (approved {entry.get('approved_at', '?')})")
+    elif accepted:
+        print("      ✓ allowed by consent channel (hooks_auto_accept / HERMES_ACCEPT_HOOKS)")
     else:
         problems += 1
         print("      ✗ not allowlisted — hook will NOT fire at runtime "

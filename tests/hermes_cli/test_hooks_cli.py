@@ -260,3 +260,41 @@ def test_hooks_test_distinguishes_fail_closed_from_fail_open(tmp_path):
     assert "failed closed" in closed
     assert '"action": "block"' not in open_
     assert "contributed nothing" in open_
+
+
+class TestConsentChannelIsNotAProblem:
+    """#170869: doctor and list said "will NOT fire at runtime" for hooks the runtime
+    does fire, when a consent channel (hooks_auto_accept or HERMES_ACCEPT_HOOKS) is on."""
+
+    def _cfg(self, script, **extra):
+        return {"hooks": {"on_session_start": [{"command": str(script)}]}, **extra}
+
+    def test_doctor_counts_auto_accept_config_as_consent(self, tmp_path):
+        script = _hook_script(tmp_path, "#!/usr/bin/env bash\nprintf '{}\\n'\n")
+        with patch("hermes_cli.config.load_config", return_value=self._cfg(script, hooks_auto_accept=True)):
+            out = _run(SimpleNamespace(hooks_action="doctor"))
+        assert "will NOT fire" not in out
+        assert "consent channel" in out
+        assert "All shell hooks look healthy." in out
+
+    def test_doctor_counts_env_opt_in_as_consent(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("HERMES_ACCEPT_HOOKS", "1")
+        script = _hook_script(tmp_path, "#!/usr/bin/env bash\nprintf '{}\\n'\n")
+        with patch("hermes_cli.config.load_config", return_value=self._cfg(script)):
+            out = _run(SimpleNamespace(hooks_action="doctor"))
+        assert "will NOT fire" not in out
+        assert "All shell hooks look healthy." in out
+
+    def test_doctor_still_flags_unallowlisted_without_consent(self, tmp_path):
+        script = _hook_script(tmp_path, "#!/usr/bin/env bash\nprintf '{}\\n'\n")
+        with patch("hermes_cli.config.load_config", return_value=self._cfg(script)):
+            out = _run(SimpleNamespace(hooks_action="doctor"))
+        assert "will NOT fire at runtime" in out
+        assert "1 issue(s) found." in out
+
+    def test_list_reports_consent_channel_not_unallowlisted(self, tmp_path):
+        script = _hook_script(tmp_path, "#!/usr/bin/env bash\nprintf '{}\\n'\n")
+        with patch("hermes_cli.config.load_config", return_value=self._cfg(script, hooks_auto_accept=True)):
+            out = _run(SimpleNamespace(hooks_action="list"))
+        assert "not allowlisted" not in out
+        assert "allowed (consent channel)" in out
