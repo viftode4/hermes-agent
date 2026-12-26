@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from agent.redact import mask_secret, redact_sensitive_text, RedactingFormatter
+from agent.redact import mask_secret, redact_sensitive_text, redact_terminal_output, RedactingFormatter
 
 
 @pytest.fixture(autouse=True)
@@ -101,6 +101,31 @@ class TestKnownPrefixes:
             "the glossary explains gitlab tokens",   # no prefix at all
             "glpat-short",                            # suffix under 10 chars
             "myglpat-AbCdEfGhIjKlMnOpQrSt",           # embedded — lookbehind blocks
+        ]:
+            assert redact_sensitive_text(benign) == benign
+
+    def test_cloudflare_token_prefixes(self):
+        """Cloudflare API tokens redact via their literal prefixes (#176977)."""
+        tokens = [
+            # prefix + body CONCATENATION, as in the GitLab test, for push protection
+            "cfut_" + "FAKE" + "0" * 36 + "f8c5aaaa",   # user API token
+            "cfat_" + "FAKE" + "0" * 36 + "f8c5aaaa",   # account API token
+            "cfk_" + "FAKE" + "0" * 36 + "f8c5aaaa",    # API key
+            "cfast_" + "FAKE" + "0" * 36 + "f8c5aaaa",  # Access service token secret
+            "cfoat_" + "FAKE" + "0" * 36 + "f8c5aaaa",  # wrangler OAuth access token
+        ]
+        for token in tokens:
+            line = f"ValueError: Invalid header value b'Bearer # x\\nCF_TOKEN={token}\\nCF_ACCOUNT=0'"
+            result = redact_terminal_output(line, "python3 check.py", force=True)
+            assert token not in result, f"{token!r} survived redaction: {result!r}"
+            assert token[-8:] not in result, f"{token!r} suffix survived: {result!r}"
+
+    def test_cloudflare_prefix_requires_word_boundary_and_length(self):
+        """Short bodies and embedded prefixes must not false-positive."""
+        for benign in [
+            "the cloudflare docs explain cfat_ tokens",  # no token body
+            "cfat_short",                                # body under 40 chars
+            "mycfat_" + "A" * 40,                        # embedded
         ]:
             assert redact_sensitive_text(benign) == benign
 

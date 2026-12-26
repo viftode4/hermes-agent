@@ -207,6 +207,12 @@ _PREFIX_PATTERNS = [
     r"fw-[A-Za-z0-9]{30,}",             # Fireworks AI API key
     r"fw_[A-Za-z0-9]{30,}",             # Fireworks AI API key
     r"fpk_[A-Za-z0-9]{30,}",            # Fireworks AI project key
+    # Cloudflare API tokens: prefix, 40 characters, 8-character checksum (Token formats docs).
+    r"cfut_[A-Za-z0-9]{40,}",           # Cloudflare user API token
+    r"cfat_[A-Za-z0-9]{40,}",           # Cloudflare account API token
+    r"cfk_[A-Za-z0-9]{40,}",            # Cloudflare API key
+    r"cfast_[A-Za-z0-9]{40,}",          # Cloudflare Access service token client secret
+    r"cfoat_[A-Za-z0-9]{40,}",          # Cloudflare wrangler OAuth access token
     # GitLab token families (each keeps a full literal prefix for the pre-screen).
     # Ported from openclaw/openclaw#112954; follow-up invited in #4541.
     r"glpat-[A-Za-z0-9_\-]{10,}",       # GitLab personal access token
